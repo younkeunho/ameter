@@ -17,7 +17,7 @@ CC  W  82% 1d2h   F  68%   1d2h
 | `HF` | Higgsfield 남은 크레딧과 다음 월 충전까지 남은 시간 |
 | `CC` | Claude 주간 전체(`W`)·페이블(`F`) 남은 사용량과 각 리셋까지 남은 시간 |
 
-- 남은 양이 30%·15%·5% 아래로 내려가면 숫자가 노랑·주황·빨강으로 바뀝니다. 한동안 갱신되지 않은 값은 흐리게 표시합니다. Claude는 신선도 기준(웹 조회 10분, 상태줄만 사용하는 경우 30분)을 넘기면 퍼센트를 숨기고 `로그인해주세요` 등 조회 상태를 표시합니다.
+- 남은 양이 30%·15%·5% 아래로 내려가면 숫자가 노랑·주황·빨강으로 바뀝니다. 한동안 갱신되지 않은 값은 흐리게 표시합니다. Claude는 신선도 기준(서버 조회 10분, 상태줄만 사용하는 경우 30분)을 넘기면 퍼센트를 숨기고 `로그인해주세요` 등 조회 상태를 표시합니다.
 - 아직 시작하지 않은 창은 `100%`로 표시하고 남은 시간을 비워 둡니다. 남은 시간이 없으면 시작 전입니다.
 - Claude의 5시간 항목은 제거했습니다. 서버가 알려 주는 주간 전체와 페이블 한도만 구분하며, 없는 페이블 한도를 0% 사용으로 만들지 않습니다.
 - 리셋 뒤로 아직 한 번도 읽지 못한 창은 0%나 100%로 꾸미지 않고 `—`로 표시합니다. `—`가 보이면 조회가 실패하고 있다는 뜻입니다.
@@ -36,13 +36,15 @@ CC  W  82% 1d2h   F  68%   1d2h
 | 항목 | 방법 | 주기 |
 |---|---|---|
 | Codex | 공식 `codex app-server`의 `account/rateLimits/read` | 1분 |
-| Claude | claude.ai 사용량(로그인된 Aside 브라우저의 원격 디버깅 포트로 조회) 및 Claude Code 상태줄의 `rate_limits.limits`에서 `weekly_all`과 페이블 `weekly_scoped` 분리 | 2분, 상태줄이 갱신될 때 |
+| Claude | Claude Code 로그인으로 Anthropic 서버의 사용량 조회(그게 안 될 때는 로그인된 Aside 브라우저로 claude.ai 사용량 조회) 및 Claude Code 상태줄의 `rate_limits.limits`에서 `weekly_all`과 페이블 `weekly_scoped` 분리 | 2분, 상태줄이 갱신될 때 |
 | Higgsfield | `higgsfield account status` / `account transactions` | 1분 (충전일은 6시간마다) |
 
-- claude.ai 조회는 Aside 브라우저 안에서 합니다. 탭 줄에 나오지 않는 숨은 탭을 하나 열어 두고, 그 탭에서 사용량 GET 요청 두 개를 보냅니다. 방문 기록에는 남지 않습니다.
+- Claude는 먼저 Claude Code가 저장해 둔 로그인(`%USERPROFILE%\.claude\.credentials.json`)으로 `api.anthropic.com/api/oauth/usage`에 GET 요청 하나를 보냅니다. 브라우저는 필요 없습니다. 로그인 정보는 읽기만 하고 갱신하거나 고쳐 쓰지 않습니다.
+- 이 토큰은 Claude Code가 실행될 때 갱신합니다. Claude Code를 한동안 쓰지 않아 토큰이 만료되면 미터는 `토큰 만료`로 표시하고, Claude Code를 한 번 실행하면 다시 읽습니다. 그동안 Aside가 켜져 있으면 Aside로 대신 읽습니다.
+- Aside 조회는 Claude Code 로그인으로 읽지 못할 때만 합니다. Aside 브라우저 안에서 탭 줄에 나오지 않는 숨은 탭을 하나 열어 두고, 그 탭에서 사용량 GET 요청 두 개를 보냅니다. 방문 기록에는 남지 않습니다.
 - Aside에서 원격 디버깅을 켜 두어야 합니다(주소창에 `chrome://inspect/#remote-debugging`). ameter가 연결하면 Aside가 "원격 디버깅을 허용하시겠습니까?"라고 묻습니다. 그 창에서 **허용**을 누르면, 연결이 유지되는 동안 다시 묻지 않습니다. Aside나 ameter를 다시 켜면 한 번 더 묻습니다.
 - 로그인이나 브라우저 연결 승인이 필요한 동안 미터는 `로그인해주세요`로 표시합니다. 연결 승인 창에서 **취소**를 누르면 Aside를 다시 켤 때까지 다시 묻지 않습니다.
-- Aside 브라우저가 꺼져 있으면 claude.ai 조회를 건너뜁니다. 브라우저를 대신 띄우지 않습니다.
+- Aside 브라우저가 꺼져 있으면 Aside 조회를 건너뜁니다. 브라우저를 대신 띄우지 않습니다.
 - Higgsfield는 다음 충전일을 따로 알려 주지 않습니다. 그래서 가장 최근 구독 크레딧 지급일에 한 달을 더해 계산합니다.
 
 ## 설치
@@ -59,7 +61,7 @@ CC  W  82% 1d2h   F  68%   1d2h
    ```
    원래 쓰던 상태줄은 ameter 뒤에서 그대로 실행되므로 출력도 그대로입니다. 바꾸기 전 설정은 백업해 두고, `ameter-cli uninstall-claude`로 원래대로 되돌립니다.
 
-쓰는 서비스의 CLI만 있으면 됩니다. Codex는 `npm i -g @openai/codex`를 설치한 뒤 `codex login`, Higgsfield는 `npm i -g @higgsfield/cli`를 설치한 뒤 로그인합니다. Claude는 claude.ai에 로그인된 Aside 브라우저 또는 Claude Code가 필요합니다.
+쓰는 서비스의 CLI만 있으면 됩니다. Codex는 `npm i -g @openai/codex`를 설치한 뒤 `codex login`, Higgsfield는 `npm i -g @higgsfield/cli`를 설치한 뒤 로그인합니다. Claude는 Claude Code 로그인(`npm i -g @anthropic-ai/claude-code`를 설치한 뒤 `claude`에서 `/login`)이면 됩니다. Claude Code가 없으면 claude.ai에 로그인된 Aside 브라우저로 읽습니다.
 
 ## ameter-cli
 
@@ -73,7 +75,7 @@ CC  W  82% 1d2h   F  68%   1d2h
 
 ## 파일
 
-`%LOCALAPPDATA%\ameter`에 값 캐시(`codex.json`, `claude.json`, `higgsfield.json`), 메뉴 설정(`display.json`), 로그, Claude 설정 백업(`backups\`)을 둡니다. 다음 환경 변수로 위치를 바꿀 수 있습니다: `AMETER_DATA_DIR`, `AMETER_CODEX_PATH`, `AMETER_HIGGSFIELD_PATH`, `AMETER_ASIDE_USER_DATA`(Aside의 `User Data` 폴더).
+`%LOCALAPPDATA%\ameter`에 값 캐시(`codex.json`, `claude.json`, `higgsfield.json`), 메뉴 설정(`display.json`), 로그, Claude 설정 백업(`backups\`)을 둡니다. 다음 환경 변수로 위치를 바꿀 수 있습니다: `AMETER_DATA_DIR`, `AMETER_CODEX_PATH`, `AMETER_HIGGSFIELD_PATH`, `AMETER_ASIDE_USER_DATA`(Aside의 `User Data` 폴더), `CLAUDE_CONFIG_DIR`(Claude Code와 같은 규칙의 설정 폴더).
 
 ## 빌드
 

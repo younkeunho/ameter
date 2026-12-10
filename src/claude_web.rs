@@ -1,12 +1,15 @@
-//! Claude usage as claude.ai reports it, read through the signed-in Aside browser. ameter connects
-//! to the browser's DevTools port (remote debugging turned on in chrome://inspect), keeps one
-//! hidden claude.ai tab that is not in the tab strip, and runs two cookie-bearing GET requests
-//! there. No agent, no model. Skipped while the browser is closed, so polling never launches it.
+//! Claude usage as Anthropic's server reports it. Read first with Claude Code's sign-in
+//! (`claude_api`, no browser); when that cannot answer, through the signed-in Aside browser.
 //!
-//! The browser asks the user once per connection, so the connection is kept for as long as the
-//! browser runs. A refused connection is not retried until the browser is started again.
+//! For Aside, ameter connects to the browser's DevTools port (remote debugging turned on in
+//! chrome://inspect), keeps one hidden claude.ai tab that is not in the tab strip, and runs two
+//! cookie-bearing GET requests there. No agent, no model. Skipped while the browser is closed, so
+//! polling never launches it. The browser asks the user once per connection, so the connection is
+//! kept for as long as the browser runs. A refused connection is not retried until the browser is
+//! started again.
 
 use crate::cdp::{Cdp, CdpError, Handshake};
+use crate::claude_api::{self, ApiError};
 use crate::model;
 use crate::paths;
 use crate::poller::Source;
@@ -17,12 +20,25 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, Default)]
 pub struct WebStatus {
-    /// Aside is installed, so claude.ai is a usage source.
+    /// The server is a usage source: Claude Code is signed in or Aside is installed.
     pub available: bool,
     pub ok: bool,
     /// Bar text while nothing is cached.
     pub status: Option<String>,
 }
+
+impl WebStatus {
+    fn ok() -> Self {
+        WebStatus { available: true, ok: true, status: None }
+    }
+
+    fn failed(status: &str) -> Self {
+        WebStatus { available: true, ok: false, status: Some(status.into()) }
+    }
+}
+
+/// The Aside problem that only says the browser is not running.
+const ASIDE_CLOSED: &str = "Aside 꺼짐";
 
 /// A small same-origin page; the requests need the claude.ai origin and its cookies.
 const PAGE: &str = "https://claude.ai/robots.txt";
@@ -181,8 +197,40 @@ impl Default for ClaudeWeb {
 }
 
 impl ClaudeWeb {
-    fn read(&mut self) -> Result<(), (&'static str, String)> {
-        let closed = || ("Aside 꺼짐", "Aside 브라우저가 꺼져 있거나 원격 디버깅이 꺼져 있습니다".to_string());
+    /// Claude Code's sign-in first; the Aside browser when that cannot answer. Returns the
+    /// status and a summary for the log.
+    fn read(&mut self) -> (WebStatus, String) {
+        let api = match claude_api::read() {
+            Ok(()) => return (WebStatus::ok(), "Claude Code 로그인: ok".into()),
+            Err(error) => error,
+        };
+        let api_note = match &api {
+            ApiError::NoSignIn => "없음".to_string(),
+            ApiError::Failed(_, message) => message.clone(),
+        };
+        let summary = |aside: &str| format!("Claude Code 로그인: {api_note} / Aside: {aside}");
+        if !paths::aside_user_data().is_dir() {
+            return match api {
+                ApiError::NoSignIn => (WebStatus::default(), summary("없음")),
+                ApiError::Failed(status, _) => (WebStatus::failed(status), summary("없음")),
+            };
+        }
+        let aside = self.read_aside();
+        let note = summary(match &aside {
+            Ok(()) => "ok",
+            Err((_, message)) => message.as_str(),
+        });
+        let status = match (aside, api) {
+            (Ok(()), _) => WebStatus::ok(),
+            // Aside is simply off: what the sign-in needs is the thing to fix.
+            (Err((ASIDE_CLOSED, _)), ApiError::Failed(status, _)) => WebStatus::failed(status),
+            (Err((status, _)), _) => WebStatus::failed(status),
+        };
+        (status, note)
+    }
+
+    fn read_aside(&mut self) -> Result<(), (&'static str, String)> {
+        let closed = || (ASIDE_CLOSED, "Aside 브라우저가 꺼져 있거나 원격 디버깅이 꺼져 있습니다".to_string());
         let endpoint = devtools_endpoint().ok_or_else(closed)?;
         if self.link.endpoint() != Some(&endpoint) {
             self.link = Link::Closed; // the browser was started again: a new connection, a new question
@@ -231,15 +279,9 @@ impl Source for ClaudeWeb {
     const INTERVAL: Duration = Duration::from_secs(120);
 
     fn poll(&mut self) -> WebStatus {
-        if !paths::aside_user_data().is_dir() {
-            return WebStatus::default();
-        }
-        let (status, summary) = match self.read() {
-            Ok(()) => (WebStatus { available: true, ok: true, status: None }, "ok".to_string()),
-            Err((status, message)) => (WebStatus { available: true, ok: false, status: Some(status.into()) }, message),
-        };
+        let (status, summary) = self.read();
         if summary != self.last_logged {
-            util::log(&format!("claude.ai via aside: {summary}"));
+            util::log(&format!("claude server read: {summary}"));
             self.last_logged = summary;
         }
         status

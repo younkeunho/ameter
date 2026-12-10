@@ -40,7 +40,7 @@ const TIMER_TICK: usize = 1;
 
 const CODEX_STALE_MS: i64 = 5 * 60 * 1000;
 const HIGGSFIELD_STALE_MS: i64 = 5 * 60 * 1000;
-/// claude.ai is read every 2 minutes.
+/// The server (Claude Code's sign-in or Aside) is read every 2 minutes.
 const CLAUDE_WEB_STALE_MS: i64 = 10 * 60 * 1000;
 /// Statusline values are only fresh while Claude Code is in use.
 const CLAUDE_STATUSLINE_STALE_MS: i64 = 30 * 60 * 1000;
@@ -108,7 +108,7 @@ impl Display {
 struct Shared {
     codex: ProviderState,
     higgsfield: ProviderState,
-    /// None until the first claude.ai read finishes.
+    /// None until the first server read finishes.
     web: Option<WebStatus>,
 }
 
@@ -456,7 +456,7 @@ impl App {
     }
 
     fn on_update(&mut self) {
-        // claude.ai results land in the shared Claude cache.
+        // Server results land in the shared Claude cache.
         self.claude_stamp = modified(&paths::claude_cache());
         self.claude = model::load_claude();
         self.sync(false);

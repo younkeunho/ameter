@@ -63,8 +63,17 @@ pub fn aside_user_data() -> PathBuf {
     env_dir("AMETER_ASIDE_USER_DATA").unwrap_or_else(|| local_app_data().join("Aside").join("User Data"))
 }
 
+fn claude_config_dir() -> PathBuf {
+    env_dir("CLAUDE_CONFIG_DIR").unwrap_or_else(|| home().join(".claude"))
+}
+
 pub fn claude_settings() -> PathBuf {
-    env_dir("CLAUDE_CONFIG_DIR").unwrap_or_else(|| home().join(".claude")).join("settings.json")
+    claude_config_dir().join("settings.json")
+}
+
+/// Claude Code's sign-in, kept and renewed by Claude Code; ameter only reads it.
+pub fn claude_credentials() -> PathBuf {
+    claude_config_dir().join(".credentials.json")
 }
 
 /// Directory of the running executable; the widget and the CLI are installed side by side.

@@ -130,6 +130,7 @@ pub fn save_higgsfield(state: &ProviderState) {
 /// Independent weekly buckets. Duration alone cannot distinguish Fable from the overall quota.
 pub const CLAUDE_WINDOWS: [(&str, WindowKind); 2] = [("seven_day", WindowKind::Timed), ("fable", WindowKind::Fable)];
 
+pub const SOURCE_API: &str = "api.anthropic.com";
 pub const SOURCE_WEB: &str = "claude.ai";
 pub const SOURCE_STATUSLINE: &str = "Claude Code";
 

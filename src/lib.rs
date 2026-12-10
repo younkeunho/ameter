@@ -5,11 +5,13 @@
 
 pub mod autostart;
 pub mod cdp;
+pub mod claude_api;
 pub mod claude_setup;
 pub mod claude_web;
 pub mod codex;
 pub mod fmt;
 pub mod higgsfield;
+pub mod http;
 pub mod model;
 pub mod paths;
 pub mod poller;
