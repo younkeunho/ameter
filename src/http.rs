@@ -1,4 +1,4 @@
-//! HTTPS GET through WinHTTP: the system's TLS and proxy settings, no extra dependencies.
+//! HTTPS requests through WinHTTP: the system's TLS and proxy settings, no extra dependencies.
 
 use crate::util::wide;
 use std::ffi::c_void;
@@ -10,7 +10,7 @@ use windows_sys::Win32::Networking::WinHttp::{
     WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
 };
 
-/// Larger bodies are refused; the usage replies are a few KiB.
+/// Larger bodies are refused; the replies ameter reads are a few KiB.
 const MAX_BODY: usize = 1024 * 1024;
 
 pub struct Response {
@@ -44,11 +44,21 @@ fn last_error() -> String {
 /// `GET https://{host}{path}` with extra request headers. `timeout` bounds each phase (name
 /// resolution, connect, send, receive).
 pub fn get(host: &str, path: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<Response, String> {
+    send("GET", host, path, headers, &[], timeout)
+}
+
+/// `POST https://{host}{path}` with `body`; the content type goes in `headers`.
+pub fn post(host: &str, path: &str, headers: &[(&str, &str)], body: &[u8], timeout: Duration) -> Result<Response, String> {
+    send("POST", host, path, headers, body, timeout)
+}
+
+fn send(verb: &str, host: &str, path: &str, headers: &[(&str, &str)], body: &[u8], timeout: Duration) -> Result<Response, String> {
     let agent = wide(&format!("ameter/{}", crate::VERSION));
     let host = wide(host);
-    let verb = wide("GET");
+    let verb = wide(verb);
     let object = wide(path);
     let header_text = wide(&headers.iter().map(|(name, value)| format!("{name}: {value}\r\n")).collect::<String>());
+    let body_len = u32::try_from(body.len()).map_err(|_| "요청이 너무 큽니다".to_string())?;
     let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
     // Handles drop in reverse order: request, connection, session.
     let session =
@@ -66,8 +76,9 @@ pub fn get(host: &str, path: &str, headers: &[(&str, &str)], timeout: Duration) 
             WINHTTP_FLAG_SECURE,
         )
     })?;
+    let optional = if body.is_empty() { std::ptr::null() } else { body.as_ptr().cast() };
     // u32::MAX: the header text is NUL-terminated.
-    let sent = unsafe { WinHttpSendRequest(request.0, header_text.as_ptr(), u32::MAX, std::ptr::null(), 0, 0, 0) };
+    let sent = unsafe { WinHttpSendRequest(request.0, header_text.as_ptr(), u32::MAX, optional, body_len, body_len, 0) };
     if sent == 0 || unsafe { WinHttpReceiveResponse(request.0, std::ptr::null_mut()) } == 0 {
         return Err(last_error());
     }
@@ -88,7 +99,7 @@ pub fn get(host: &str, path: &str, headers: &[(&str, &str)], timeout: Duration) 
         return Err(last_error());
     }
 
-    let mut body = Vec::new();
+    let mut reply = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
         let mut read = 0u32;
@@ -98,10 +109,10 @@ pub fn get(host: &str, path: &str, headers: &[(&str, &str)], timeout: Duration) 
         if read == 0 {
             break;
         }
-        body.extend_from_slice(&chunk[..read as usize]);
-        if body.len() > MAX_BODY {
+        reply.extend_from_slice(&chunk[..read as usize]);
+        if reply.len() > MAX_BODY {
             return Err("응답이 너무 큽니다".into());
         }
     }
-    Ok(Response { status: status as u16, body })
+    Ok(Response { status: status as u16, body: reply })
 }

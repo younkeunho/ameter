@@ -39,8 +39,9 @@ CC  W  82% 1d2h   F  68%   1d2h
 | Claude | Claude Code 로그인으로 Anthropic 서버의 사용량 조회(그게 안 될 때는 로그인된 Aside 브라우저로 claude.ai 사용량 조회) 및 Claude Code 상태줄의 `rate_limits.limits`에서 `weekly_all`과 페이블 `weekly_scoped` 분리 | 2분, 상태줄이 갱신될 때 |
 | Higgsfield | `higgsfield account status` / `account transactions` | 1분 (충전일은 6시간마다) |
 
-- Claude는 먼저 Claude Code가 저장해 둔 로그인(`%USERPROFILE%\.claude\.credentials.json`)으로 `api.anthropic.com/api/oauth/usage`에 GET 요청 하나를 보냅니다. 브라우저는 필요 없습니다. 로그인 정보는 읽기만 하고 갱신하거나 고쳐 쓰지 않습니다.
-- 이 토큰은 Claude Code가 실행될 때 갱신합니다. Claude Code를 한동안 쓰지 않아 토큰이 만료되면 미터는 `토큰 만료`로 표시하고, Claude Code를 한 번 실행하면 다시 읽습니다. 그동안 Aside가 켜져 있으면 Aside로 대신 읽습니다.
+- Claude는 먼저 Claude Code가 저장해 둔 로그인(`%USERPROFILE%\.claude\.credentials.json`)으로 `api.anthropic.com/api/oauth/usage`에 GET 요청 하나를 보냅니다. 브라우저는 필요 없습니다.
+- 이 로그인의 토큰은 8시간쯤이면 만료됩니다. 만료되면 ameter가 Claude Code와 같은 방식으로 갱신해 같은 파일에 저장하므로, Claude Code(터미널)를 켜지 않아도 계속 읽습니다. Claude Code가 쓰는 갱신 잠금(`.oauth_refresh.lock`)과 쓰기 잠금(`.storage-write.lock`)을 같이 지키고, 갱신 중 파일이 바뀌었으면 덮어쓰지 않습니다. 로그인 항목 말고 다른 내용은 그대로 둡니다.
+- 로그인 자체가 끝나면(갱신 토큰 만료, 로그아웃) 미터는 `로그인해주세요`로 표시합니다. 터미널에서 `claude`를 실행해 `/login` 하면 됩니다. Claude 데스크톱 앱 로그인은 이 파일과 따로 관리되므로 대신할 수 없습니다.
 - Aside 조회는 Claude Code 로그인으로 읽지 못할 때만 합니다. Aside 브라우저 안에서 탭 줄에 나오지 않는 숨은 탭을 하나 열어 두고, 그 탭에서 사용량 GET 요청 두 개를 보냅니다. 방문 기록에는 남지 않습니다.
 - Aside에서 원격 디버깅을 켜 두어야 합니다(주소창에 `chrome://inspect/#remote-debugging`). ameter가 연결하면 Aside가 "원격 디버깅을 허용하시겠습니까?"라고 묻습니다. 그 창에서 **허용**을 누르면, 연결이 유지되는 동안 다시 묻지 않습니다. Aside나 ameter를 다시 켜면 한 번 더 묻습니다.
 - 로그인이나 브라우저 연결 승인이 필요한 동안 미터는 `로그인해주세요`로 표시합니다. 연결 승인 창에서 **취소**를 누르면 Aside를 다시 켤 때까지 다시 묻지 않습니다.
@@ -61,7 +62,7 @@ CC  W  82% 1d2h   F  68%   1d2h
    ```
    원래 쓰던 상태줄은 ameter 뒤에서 그대로 실행되므로 출력도 그대로입니다. 바꾸기 전 설정은 백업해 두고, `ameter-cli uninstall-claude`로 원래대로 되돌립니다.
 
-쓰는 서비스의 CLI만 있으면 됩니다. Codex는 `npm i -g @openai/codex`를 설치한 뒤 `codex login`, Higgsfield는 `npm i -g @higgsfield/cli`를 설치한 뒤 로그인합니다. Claude는 Claude Code 로그인(`npm i -g @anthropic-ai/claude-code`를 설치한 뒤 `claude`에서 `/login`)이면 됩니다. Claude Code가 없으면 claude.ai에 로그인된 Aside 브라우저로 읽습니다.
+쓰는 서비스의 CLI만 있으면 됩니다. Codex는 `npm i -g @openai/codex`를 설치한 뒤 `codex login`, Higgsfield는 `npm i -g @higgsfield/cli`를 설치한 뒤 로그인합니다. Claude는 Claude Code 로그인(`npm i -g @anthropic-ai/claude-code`를 설치한 뒤 터미널에서 `claude`를 실행해 `/login`)이 한 번 있으면 됩니다. Claude Code가 없으면 claude.ai에 로그인된 Aside 브라우저로 읽습니다.
 
 ## ameter-cli
 

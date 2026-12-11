@@ -1,20 +1,16 @@
-//! Claude usage from Anthropic's server with Claude Code's own sign-in: the `limits` the claude.ai
-//! usage page shows, read with one GET and no browser. ameter only reads Claude Code's
-//! credentials and never renews or rewrites them, so an expired token waits until Claude Code
-//! renews it, which it does whenever it runs.
+//! Claude usage from Anthropic's server with Claude Code's own sign-in (`claude_login`): the
+//! `limits` the claude.ai usage page shows, read with one GET and no browser.
 
+use crate::claude_login;
 use crate::http;
 use crate::model;
-use crate::paths;
-use crate::util::{self, JsonExt};
+use crate::util;
 use serde_json::{Map, Value};
 use std::time::Duration;
 
 const HOST: &str = "api.anthropic.com";
 const PATH: &str = "/api/oauth/usage";
 const TIMEOUT: Duration = Duration::from_secs(20);
-/// A token this close to its expiry is not used, so a request never races it.
-const EXPIRY_MARGIN_MS: i64 = 60_000;
 
 #[derive(Debug, PartialEq)]
 pub enum ApiError {
@@ -22,16 +18,6 @@ pub enum ApiError {
     NoSignIn,
     /// Bar status and log message.
     Failed(&'static str, String),
-}
-
-/// Claude Code's access token, while it is valid.
-pub fn access_token(credentials: &Map<String, Value>, now_ms: i64) -> Result<String, ApiError> {
-    let oauth = credentials.obj("claudeAiOauth").ok_or(ApiError::NoSignIn)?;
-    let token = oauth.str_of("accessToken").filter(|t| !t.is_empty()).ok_or(ApiError::NoSignIn)?;
-    if oauth.i64_of("expiresAt").is_some_and(|expires| expires - EXPIRY_MARGIN_MS <= now_ms) {
-        return Err(ApiError::Failed("토큰 만료", "Claude Code 로그인 토큰이 만료됐습니다. Claude Code를 실행하면 갱신됩니다".into()));
-    }
-    Ok(token.to_string())
 }
 
 /// Turns the server's reply into cache entries.
@@ -53,12 +39,20 @@ pub fn parse_response(status: u16, body: &[u8]) -> Result<Map<String, Value>, Ap
         .ok_or_else(|| ApiError::Failed("데이터 없음", "사용량 응답의 형식을 확인할 수 없습니다".into()))
 }
 
+fn request(token: &str) -> Result<http::Response, ApiError> {
+    let authorization = format!("Bearer {token}");
+    let headers = [("Authorization", authorization.as_str()), ("anthropic-beta", "oauth-2025-04-20")];
+    http::get(HOST, PATH, &headers, TIMEOUT).map_err(|e| ApiError::Failed("연결 실패", e))
+}
+
 /// Reads the usage into the Claude cache.
 pub fn read() -> Result<(), ApiError> {
-    let credentials = util::read_json_object(&paths::claude_credentials()).ok_or(ApiError::NoSignIn)?;
-    let authorization = format!("Bearer {}", access_token(&credentials, util::now_ms())?);
-    let headers = [("Authorization", authorization.as_str()), ("anthropic-beta", "oauth-2025-04-20")];
-    let response = http::get(HOST, PATH, &headers, TIMEOUT).map_err(|e| ApiError::Failed("연결 실패", e))?;
+    let token = claude_login::access_token(None)?;
+    let mut response = request(&token)?;
+    if response.status == 401 {
+        // Refused although the clock calls it valid: renew it once.
+        response = request(&claude_login::access_token(Some(&token))?)?;
+    }
     let observed = parse_response(response.status, &response.body)?;
     model::merge_claude(&observed, true, model::SOURCE_API, util::now_ms());
     Ok(())
@@ -68,30 +62,6 @@ pub fn read() -> Result<(), ApiError> {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    fn credentials(oauth: Value) -> Map<String, Value> {
-        json!({ "claudeAiOauth": oauth }).as_object().unwrap().clone()
-    }
-
-    #[test]
-    fn a_valid_token_is_used_until_shortly_before_it_expires() {
-        let now = 1_800_000_000_000;
-        let signed_in = credentials(json!({ "accessToken": "token", "expiresAt": now + 3_600_000 }));
-        assert_eq!(access_token(&signed_in, now), Ok("token".into()));
-        let expiring = credentials(json!({ "accessToken": "token", "expiresAt": now + EXPIRY_MARGIN_MS }));
-        assert!(matches!(access_token(&expiring, now), Err(ApiError::Failed("토큰 만료", _))));
-        let expired = credentials(json!({ "accessToken": "token", "expiresAt": now - 1 }));
-        assert!(matches!(access_token(&expired, now), Err(ApiError::Failed("토큰 만료", _))));
-        let no_expiry = credentials(json!({ "accessToken": "token" }));
-        assert_eq!(access_token(&no_expiry, now), Ok("token".into()));
-    }
-
-    #[test]
-    fn without_a_subscription_sign_in_there_is_no_token() {
-        assert_eq!(access_token(&Map::new(), 0), Err(ApiError::NoSignIn));
-        assert_eq!(access_token(&credentials(json!({ "accessToken": "" })), 0), Err(ApiError::NoSignIn));
-        assert_eq!(access_token(&credentials(json!({ "refreshToken": "r" })), 0), Err(ApiError::NoSignIn));
-    }
 
     #[test]
     fn the_reply_becomes_cache_entries() {
